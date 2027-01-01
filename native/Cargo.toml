@@ -1,0 +1,12 @@
+[workspace]
+members = ["engine"]
+exclude = ["vendor"]
+resolver = "3"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
+# A bug in the recogniser must surface as a Java exception, not take the accessibility service down.
+panic = "unwind"
