@@ -43,7 +43,7 @@ class WaveView(c: Context) : View(c) {
             val x = step * (i + .5f + (1 - glide) * if (mode == Mode.LISTENING) 1 else 0)
             val v = if (mode == Mode.LISTENING) levels[i] else .18f + .16f * sin(t / 160.0 - i * 2 * PI / BARS * 1.5).toFloat()
             val h = room * v / 2
-            paint.color = if (mode == Mode.LISTENING) Bubble.ACCENT else 0xFFFFFFFF.toInt()
+            paint.color = if (mode == Mode.LISTENING) app.keyless.local.data.Settings.recordColor.let { if(android.graphics.Color.luminance(it)<.1f) -1 else it } else 0xFFFFFFFF.toInt()
             paint.alpha = if (mode == Mode.LISTENING) 90 + 165 * i / BARS else 200
             if (x < width) canvas.drawLine(x, height / 2f - h, x, height / 2f + h + .01f, paint)
         }

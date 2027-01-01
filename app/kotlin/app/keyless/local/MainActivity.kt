@@ -76,13 +76,13 @@ class MainActivity : Activity() {
         }
     }
     private fun notificationHelp() {
-        dialog("Allow notifications","Enable notifications for Keyless Local and the Always ready channel. Then turn Always ready on again.","Settings"){
+        dialog("Allow notifications","Enable notifications for Keyless Local Plus and the Always ready channel. Then turn Always ready on again.","Settings"){
             try { startActivity(Intent(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(SystemSettings.EXTRA_APP_PACKAGE,packageName)) }
             catch(_:ActivityNotFoundException){info()}
         }
     }
     private fun batteryHelp() {
-        dialog("Allow background use","Open App info and look for Battery or Background power usage. Allow Keyless Local to run in the background. On Vivo, also look for Auto-start in Settings. Menu names vary. This may use more battery.\n\nAndroid can still stop the service. After restarting the phone, open Keyless Local and turn Always ready back on.","App info"){ info() }
+        dialog("Allow background use","Open App info and look for Battery or Background power usage. Allow Keyless Local Plus to run in the background. On Vivo, also look for Auto-start in Settings. Menu names vary. This may use more battery.\n\nAndroid can still stop the service. After restarting the phone, open Keyless Local Plus and turn Always ready back on.","App info"){ info() }
     }
     private fun connection(extra:String?=null) {
         val report=AccessCheck.report(this)+(extra?.let { "\n\nShizuku check\n$it" } ?: "")
@@ -91,7 +91,7 @@ class MainActivity : Activity() {
             .setNeutralButton("Copy"){_,_->
                 getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Keyless connection",report))
             }.setPositiveButton("Check with Shizuku"){_,_->
-                dialog("Check app permissions?","Shizuku grants powerful system access. Keyless Local uses it only to read its own restricted settings, background and microphone rules. It cannot keep Accessibility enabled. You can revoke access in Shizuku afterwards.","Check"){
+                dialog("Check app permissions?","Shizuku grants powerful system access. Keyless Local Plus uses it only to read its own restricted settings, background and microphone rules. It cannot keep Accessibility enabled. You can revoke access in Shizuku afterwards.","Check"){
                     if(check==null) check=ShizukuCheck(this){ connection(it) }
                     check?.runCheck()
                 }
@@ -108,8 +108,8 @@ class MainActivity : Activity() {
                 0 -> adbCommands("Dictation permissions",grants,
                     "Grant microphone access and, on Android 13 or later, notifications. Revoke them in App info. Enable Accessibility yourself in Android settings.")
                 1 -> adbCommands(step,power,if(exempt)
-                    "Restore Android’s usual battery limits for Keyless Local."
-                    else "Optional. Relaxes battery limits for Keyless Local and may increase battery use. To undo it, reopen ADB setup and choose Remove battery exemption. Vivo may apply other limits.")
+                    "Restore Android’s usual battery limits for Keyless Local Plus."
+                    else "Optional. Relaxes battery limits for Keyless Local Plus and may increase battery use. To undo it, reopen ADB setup and choose Remove battery exemption. Vivo may apply other limits.")
                 else -> connection()
             }
         }.setNegativeButton("Close",null).show()
@@ -123,8 +123,8 @@ class MainActivity : Activity() {
             }.setNegativeButton("Close",null).show()
     }
     private fun voiceHelp() {
-        AlertDialog.Builder(this).setTitle("Keyless Voice")
-            .setMessage("Dictate without Accessibility. Enable Keyless Voice in Android keyboard settings. Return here, tap Choose keyboard and select Keyless Voice.\n\nTap a text field, then Dictate. Tap Stop & type to insert your words. Tap Keyboard to switch back. Only enable keyboards you trust.")
+        AlertDialog.Builder(this).setTitle("Keyless Voice Plus")
+            .setMessage("Dictate without Accessibility. Enable Keyless Voice Plus in Android keyboard settings. Return here, tap Choose keyboard and select Keyless Voice Plus.\n\nTap a text field, then Dictate. Tap Stop & type to insert your words. Tap Keyboard to switch back. Only enable keyboards you trust.")
             .setPositiveButton("Settings"){_,_->
                 try { startActivity(Intent(SystemSettings.ACTION_INPUT_METHOD_SETTINGS)) }
                 catch(_:ActivityNotFoundException){toast("Search for keyboards in Android Settings")}
@@ -133,6 +133,15 @@ class MainActivity : Activity() {
     }
     private val events: (String,Any?) -> Unit = { event, value ->
         when {
+            event=="names" -> refreshNames()
+            event=="dictionary" && page==3 -> drawMatches()
+            event=="admin" -> refreshAdmin()
+            event=="settings" && value=="pulse" && !Settings.pulse -> previewStage?.stop()
+            event=="packs" && page!=2 -> {
+                refreshEngine()
+                if(value!=null) toast(value.toString())
+                else if(Packs.installed(Packs.dev) && !Settings.developer && page==1 && Packs.state().none { it["got"]!=null }) toast("Choose TinyASR Dev in Speech model")
+            }
             event == "ready" -> {
                 sessionSwitch?.isChecked=ReadyService.active
                 if(value!=null) toast(value.toString())
@@ -232,8 +241,12 @@ class MainActivity : Activity() {
     override fun onResume(){
         super.onResume()
         resumed=true
+        NameBook.refresh()
+        refreshAdmin()
+        refreshEngine()
         sessionSwitch?.isChecked=ReadyService.active
         if(page==0) drawSetup()
+        if(page==3) refreshNames()
         if(pendingStart){ pendingStart=false; requestReady() }
     }
     override fun onPause(){ resumed=false; super.onPause() }
@@ -243,19 +256,23 @@ class MainActivity : Activity() {
         b.putString("draft",if(page==0) tryIt.text.toString() else draft)
     }
     @Suppress("DEPRECATION","OVERRIDE_DEPRECATION")
-    override fun onBackPressed(){ if(page>0) show(page-1) else super.onBackPressed() }
+    override fun onBackPressed(){ if(page>0) show(if(page==3) 1 else page-1) else super.onBackPressed() }
     private fun show(p:Int) {
         if(page==0 && ::tryIt.isInitialized) {
             draft=tryIt.text.toString()
             getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(tryIt.windowToken,0)
         }
+        previewStage?.removeCallbacks(endDemo)
+        previewStage?.stop()
+        previewStage=null
+        if(p!=3){ contactSwitch=null; nameStatus=null; matches=null; filter="";shownRows=20 }
         page=p
         header.removeAllViews(); content.removeAllViews()
-        if(p>0) header.put(icon(R.drawable.ic_back,"Back").apply { pad(13,13); tap { show(p-1) } },dp(48),dp(48))
-        header.put(label(listOf("Keyless Local","Settings","Languages")[p],20,true).apply { pad(6,0) },0,dp(48),1f)
+        if(p>0) header.put(icon(R.drawable.ic_back,"Back").apply { pad(13,13); tap { show(if(p==3) 1 else p-1) } },dp(48),dp(48))
+        header.put(label(listOf("Keyless Local Plus","Settings","Languages","Your words")[p],20,true).apply { pad(6,0) },0,dp(48),1f)
         (header.getChildAt(header.childCount-1) as TextView).gravity=Gravity.CENTER_VERTICAL
         if(p==0) header.put(icon(R.drawable.ic_tune,"Settings").apply { pad(13,13); tap { show(1) } },dp(48),dp(48))
-        when(p){ 0->home(); 1->settings(); 2->languages() }
+        when(p){ 0->home(); 1->settings(); 2->languages(); 3->dictionary() }
         content.gap(38)
         scroll.requestFocus(); scroll.post { scroll.scrollTo(0,0) }
     }
@@ -303,22 +320,32 @@ class MainActivity : Activity() {
             body.put(action("App permissions"){info()},wrap)
         } else {
             body.put(action("Open settings",true){
-                dialog("Allow keyboard access?", "Android gives this service broad access. Keyless Local checks for a keyboard and reads the active field to place words and spaces. It inserts text only after you dictate. Your audio and field contents stay on this device.\n\nChoose Keyless Local in Accessibility and switch it on.","Agree") {
+                dialog("Allow keyboard access?", "Android gives this service broad access. Keyless Local Plus checks for a keyboard and reads the active field to place words and spaces. It inserts text only after you dictate. Your audio and field contents stay on this device.\n\nChoose Keyless Local Plus in Accessibility and switch it on.","Agree") {
                     val name=ComponentName(this,KeylessService::class.java).flattenToString()
                     try { startActivity(Intent("android.settings.ACCESSIBILITY_DETAILS_SETTINGS").putExtra(Intent.EXTRA_COMPONENT_NAME,name)) }
-                    catch(_:ActivityNotFoundException){ startActivity(Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    catch(_:RuntimeException){
+                        runCatching { startActivity(Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                            .onFailure { toast("Open Accessibility in Android settings") }
+                    }
                 }
             },wrap)
             body.put(action("Connection check"){connection()},wrap)
             body.put(action("Use voice keyboard"){voiceHelp()},wrap)
             body.put(action("Can’t switch it on?"){
-                dialog("Accessibility help","If the switch turns itself off, try Always ready, allow background use in App info and retry. Check the connection report for startup errors. You can also use Keyless Voice.\n\nAndroid may restrict accessibility for an APK. Only if you trust this build, open App info, tap the top-right menu and choose Allow restricted settings if offered. Return to Accessibility and choose Keyless Local.","App info"){info()}
+                dialog("Accessibility help","If the switch turns itself off, try Always ready, allow background use in App info and retry. Check the connection report for startup errors. You can also use Keyless Voice Plus.\n\nAndroid may restrict accessibility for an APK. Only if you trust this build, open App info, tap the top-right menu and choose Allow restricted settings if offered. Return to Accessibility and choose Keyless Local Plus.","App info"){info()}
             },wrap)
         }
         block.put(body,0,wrap,1f); setup.put(block)
     }
     override fun onRequestPermissionsResult(code:Int,perms:Array<out String>,grants:IntArray){
         super.onRequestPermissionsResult(code,perms,grants)
+        if(code==45){
+            val allowed=grants.firstOrNull()==PackageManager.PERMISSION_GRANTED
+            Settings.set("contacts",allowed)
+            NameBook.refresh()
+            refreshNames()
+            if(!allowed) dialog("Contacts access is off","Dictation still works. Allow Contacts in App info, then switch on automatic names here.","App info"){info()}
+        }
         if(code==21 || code==22) {
             if(grants.firstOrNull()==PackageManager.PERMISSION_GRANTED) requestReady()
             else if(code==22) notificationHelp()
@@ -337,6 +364,7 @@ class MainActivity : Activity() {
         }.apply { setTextColor(ink); minWidth=dp(54) },wrap)
         recent.put(bar)
         if(list.isEmpty()) recent.put(label(if(Settings.keepHistory)"Your next dictation will appear here." else "History is off. Turn it on in Settings to keep recent dictations on this device.",14,false,muted))
+        if(list.isNotEmpty()) recent.put(label("Tap to correct and learn a phrase. Hold to delete.",13,false,muted))
         list.take(historyLimit).forEach { item ->
             val t=item["text"].toString()
             val stamp=item["id"] as Long
@@ -344,6 +372,7 @@ class MainActivity : Activity() {
             val r=row()
             r.put(column().apply {
                 pad(2,14); put(label(t)); gap(6); put(label(meta,13,false,muted))
+                tap { revise(stamp,t) }
                 setOnLongClickListener { dialog("Remove dictation?",t.take(200),"Delete"){History.remove(stamp)};true }
             },0,wrap,1f)
             r.put(icon(R.drawable.ic_copy,"Copy dictation",muted).apply { pad(14,14); tap {
@@ -358,70 +387,362 @@ class MainActivity : Activity() {
         content.group("Background & access").apply {
             readyToggle()
             item("Battery & auto-start","Allow background use in Android settings"){batteryHelp()}
+            adminState=label("",14,true,coral)
+            refreshAdmin()
+            item("Device administrator","Optional registration without device policies",adminState){manageAdmin()}
             item("ADB setup","Grant dictation permissions or manage the battery exemption from your computer"){adbSetup()}
             item("Connection check","Service status and optional Shizuku checks"){connection()}
             toggle("Compatibility mode","Use the focused field instead of the Android 13 editor connection. Takes effect next time Accessibility connects.","compatibility",Settings.compatibility)
-            item("Keyless Voice","Dictate with a voice keyboard without Accessibility"){voiceHelp()}
+            item("Keyless Voice Plus","Dictate with a voice keyboard without Accessibility"){voiceHelp()}
         }
         content.group("Speech").apply {
             val names=Packs.all.flatMap { it.languages }.associate { it.code to it.name }
             item("Languages",Packs.usable().joinToString { names[it]?:it }){show(2)}
-            item("Your words","Names and terms Keyless Local should know"){words()}
+            engineLabel=label("",14,true,coral)
+            refreshEngine()
+            item("Speech model","Standard or TinyASR Dev for technical English",engineLabel){engine()}
+            item("Your words","Automatic contacts, spellings and corrections"){show(3)}
             toggle("Remove “um” and “uh”","In English","removeFillers",Settings.removeFillers)
         }
         content.group("Mic button").apply {
-            gap(14); put(label("Size",16,true))
-            val r=row().apply { minimumHeight=dp(80) }
-            val preview=icon(R.drawable.ic_mic,"Mic size preview").apply { background=rect(paper,50) }
-            val holder=FrameLayout(this@MainActivity)
-            fun size(f:Float) {
-                val d=dp((52*f).roundToInt())
-                preview.layoutParams=FrameLayout.LayoutParams(d,d,Gravity.CENTER)
-                preview.pad((14*f).roundToInt(),(14*f).roundToInt())
-            }
-            holder.addView(preview); size(Settings.bubbleScale)
-            val slider=SeekBar(this@MainActivity).apply {
-                contentDescription="Mic size"; max=7; progress=(Settings.bubbleScale*10).roundToInt()-7
-                setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
-                    override fun onStartTrackingTouch(s:SeekBar) {}
-                    override fun onStopTrackingTouch(s:SeekBar) {}
-                    override fun onProgressChanged(s:SeekBar,n:Int,user:Boolean){
-                        val f=(7+n)/10f; size(f); Settings.set("bubbleScale",f)
-                    }
-                })
-            }
-            r.put(slider,0,dp(52),1f); r.put(holder,dp(78),dp(78)); put(r)
+            appearance()
             toggle("Show words as you speak","Uses a little more battery","livePreview",Settings.livePreview)
             toggle("Vibrate on tap","","haptics",Settings.haptics)
         }
         content.group("Privacy").apply {
             toggle("Keep recent dictations","Last 300 on this device. Turning this off stops new saves.","keepHistory",Settings.keepHistory)
             item("Privacy","How your data is used"){
-                dialog("Privacy","Audio is processed in memory on this device. The service checks for a keyboard and uses the focused field for spacing and insertion. It skips fields marked as passwords. If insertion fails, you can choose Copy.\n\nHistory is optional. Saved text, time, app name and language remain in app storage until deleted or replaced. Use Clear on the home screen to delete saved entries. Custom words and preferences stay on this device.\n\nOnly optional language downloads use the internet. Hugging Face and its file hosts receive the requested pack name and connection details. No speech is uploaded.")
+                dialog("Privacy","Audio is processed in memory on this device. The service checks for a keyboard and uses the focused field for spacing and insertion. It skips fields marked as passwords. If insertion fails, you can choose Copy.\n\nHistory is optional. Saved text, time, app name and language remain in app storage until deleted or replaced. Use Clear on the home screen to delete saved entries. Custom words and preferences stay on this device.\n\nContact names and favourite status are read only if enabled. This list is held in memory. Personal dictionary exports contain saved words and corrections. Only optional model downloads use the internet. Hugging Face and its file hosts receive the requested pack name and connection details. No speech is uploaded.")
             }
         }
-        content.group("About").item("Keyless Local 1.0.1","Licences and TinyASR speech recognition"){
-            val files=listOf("Keyless.txt","NOTICE","TinyASR.txt","Shizuku.txt","fonts/OFL.txt")
+        content.group("About").item("Keyless Local Plus 1.0.2","Licences and TinyASR speech recognition"){
+            val files=listOf("Keyless.txt","NOTICE","TinyASR.txt","TinyASR-Dev-NOTICES.txt","Shizuku.txt","fonts/OFL.txt")
             dialog("Open-source licences","Independent Android build based on Keyless by Adarsh Dubey. Speech model from tinyasr.blood, using the TinyASR Rust engine.\n\n"+files.joinToString("\n\n"){ assets.open(it).bufferedReader().use { f->f.readText() } })
         }
     }
-    private fun words() {
-        val box=EditText(this).apply {
-            minLines=4; maxLines=9; gravity=Gravity.TOP; typeface=face
-            hint="One name or phrase per line"; setText(Settings.words.joinToString("\n"))
-            inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
+    private var contactSwitch:Switch?=null
+    private var nameStatus:TextView?=null
+    private var matches:LinearLayout?=null
+    private var filter=""
+    private var shownRows=20
+    private fun refreshNames(){
+        if(page!=3) return
+        nameStatus?.text=NameBook.status
+        contactSwitch?.isChecked=Settings.contacts && NameBook.granted()
+        drawMatches()
+    }
+    private fun askContacts(){
+        if(Settings.contacts && NameBook.granted()){
+            Settings.set("contacts",false)
+            NameBook.refresh()
+            refreshNames()
+            return
         }
-        val d=AlertDialog.Builder(this).setTitle("Your words").setMessage("Up to 64 names or phrases, one per line.").setView(box)
-            .setPositiveButton("Save",null).setNegativeButton("Cancel",null).show()
-        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
-            val lines=box.text.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-            if(lines.size>64 || lines.any { it.length>100 }) box.error="Use up to 64 entries of 100 characters each."
-            else { Settings.set("words",lines); d.dismiss() }
+        dialog("Use contact names?","Android will request Contacts access. Keyless Local Plus reads structured names and favourite status for offline recognition. It refreshes automatically and keeps the name list in memory. It does not query phone numbers or email addresses.\n\nTurn this off to clear the list. Words you save yourself and existing dictation history stay until you remove them.","Continue"){
+            if(NameBook.granted()) { Settings.set("contacts",true); NameBook.refresh() }
+            else requestPermissions(arrayOf(Manifest.permission.READ_CONTACTS),45)
         }
     }
+    private fun dictionary(){
+        content.group("Contacts").apply {
+            val sw=Switch(this@MainActivity).apply {
+                contentDescription="Use contact names automatically"
+                setOnClickListener { isChecked=Settings.contacts && NameBook.granted(); askContacts() }
+            }
+            contactSwitch=sw
+            item("Use contact names automatically","Favourite names get priority. Names stay on this device.",sw){sw.performClick()}
+            nameStatus=label("",14,false,muted).apply { pad(0,12); tap { NameBook.refresh() } }
+            put(nameStatus!!)
+        }
+        content.gap(18)
+        content.put(row().apply {
+            put(action("Add word",true){ editEntry() },0,wrap,1f)
+            put(action("Import"){document(false)},0,wrap,.8f)
+            put(action("Export"){document(true)},0,wrap,.8f)
+        })
+        content.gap(12)
+        content.put(label("Add names or phrases, or teach a spelling such as “kay zolo” → “KXOLO”. Tap a contact to save a preferred spelling.",14,false,muted))
+        content.gap(12)
+        val search=field("Search words and contacts",filter)
+        search.addTextChangedListener(object:android.text.TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){}
+            override fun afterTextChanged(s:android.text.Editable?){filter=s.toString(); shownRows=20; drawMatches()}
+        })
+        content.put(search)
+        matches=column()
+        content.put(matches!!)
+        refreshNames()
+    }
+    private fun drawMatches(){
+        val box=matches ?: return
+        box.removeAllViews()
+        val query=filter.trim()
+        val entries=Lexicon.entries
+        val names=NameBook.snapshot().list
+        val count=entries.size
+        val group=box.group("Personal · $count / 2,000")
+        val own=entries.filter { it.text.contains(query,true) || it.heard.contains(query,true) }
+        for(e in own.take(shownRows)) group.item(e.text,if(e.heard.isBlank()) "Preferred spelling" else "Heard as “${e.heard}”"){editEntry(e)}
+        if(own.isEmpty()) group.item(if(count==0) "Add a word to get started" else "No personal matches")
+        val selected=names.asSequence().filter{it.contains(query,true)}.take(shownRows+1).toList()
+        if(selected.isNotEmpty()) {
+            val list=box.group("From contacts")
+            for(name in selected.take(shownRows)) list.item(name){editEntry(prefill=name)}
+        }
+        if(own.size>shownRows || selected.size>shownRows) box.put(action("Show more"){shownRows+=20;drawMatches()})
+    }
+    private fun field(prompt:String,value:String="",multi:Boolean=false)=EditText(this).apply {
+        background=rect(paper,12); pad(12,12); typeface=face; textSize=16f
+        hint=prompt; contentDescription=prompt; setTextColor(ink); setHintTextColor(muted)
+        inputType=InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS or
+            (if(multi) InputType.TYPE_TEXT_FLAG_MULTI_LINE else 0)
+        isSingleLine=!multi
+        maxLines=if(multi) 6 else 1
+        importantForAutofill=View.IMPORTANT_FOR_AUTOFILL_NO
+        setText(value); setSelection(length())
+    }
+    private fun editEntry(old:Entry?=null,prefill:String="",source:String=""){
+        val target=field("Write this",old?.text ?: prefill)
+        val heard=field("Heard as (optional)",old?.heard ?: source)
+        val body=column().apply { pad(18,10); put(target); gap(10); put(heard) }
+        val builder=AlertDialog.Builder(this).setTitle(if(old==null)"Add a word" else "Edit word")
+            .setMessage("Use up to 100 characters per field. Leave Heard as blank for a name or term.")
+            .setView(body).setPositiveButton("Save",null).setNegativeButton("Cancel",null)
+        if(old!=null) builder.setNeutralButton("Delete"){_,_->Lexicon.save(Lexicon.entries-old)}
+        val d=builder.show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val entry=Entry(target.text.toString().trim(),heard.text.toString().trim())
+            val rest=Lexicon.entries.filter { it!=old }
+            when {
+                !entry.valid()->target.error="Use 1–100 characters and one line per field"
+                rest.any { it.key==entry.key }->heard.error="This phrase is already saved. Edit its entry."
+                rest.size>=Lexicon.LIMIT->target.error="Dictionary is full"
+                else->{ Lexicon.save(listOf(entry)+rest); d.dismiss(); toast("Word saved") }
+            }
+        }
+    }
+    private fun revise(stamp:Long,original:String){
+        val box=field("Correct your dictation",original,true)
+        val remember=CheckBox(this).apply { text="Learn the changed phrase"; setTextColor(ink) }
+        val body=column().apply { pad(16,8); put(box); put(remember) }
+        val d=AlertDialog.Builder(this).setTitle("Edit recent dictation")
+            .setMessage("This edits your local history. Review a spelling rule before saving it for future dictations.")
+            .setView(body).setPositiveButton("Save",null).setNegativeButton("Cancel",null).show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val changed=box.text.toString().trim()
+            if(changed.isBlank()) {box.error="Enter some text";return@setOnClickListener}
+            History.revise(stamp,changed)
+            d.dismiss()
+            if(remember.isChecked && changed!=original) {
+                val diff=Lexicon.difference(original,changed)
+                if(diff!=null) editEntry(prefill=diff.text,source=diff.heard)
+                else dialog("History updated","Choose a short phrase to remember in Your words.","Add word"){editEntry()}
+            }
+        }
+    }
+    @Suppress("DEPRECATION")
+    private fun document(export:Boolean) {
+        val i=if(export) Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json")
+            .putExtra(Intent.EXTRA_TITLE,"Keyless-words.json") else Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+        i.addCategory(Intent.CATEGORY_OPENABLE)
+        val msg=if(export) "Save only your personal words and corrections. Synced contacts and recent dictations are excluded. Choose a private destination."
+            else "Choose a Keyless JSON file or a UTF-8 text file with one phrase per line. Existing entries take priority."
+        dialog(if(export)"Export dictionary" else "Import dictionary",msg,"Choose file"){
+            try { startActivityForResult(i,if(export) 52 else 51) }
+            catch(_:ActivityNotFoundException){toast("No file picker available")}
+        }
+    }
+    @Suppress("DEPRECATION","OVERRIDE_DEPRECATION")
+    override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
+        super.onActivityResult(requestCode,resultCode,data)
+        if(requestCode==53) refreshAdmin()
+        if(requestCode !in 51..52 || resultCode!=RESULT_OK) return
+        val uri=data?.data?.takeIf { it.scheme=="content" } ?: return
+        val resolver=contentResolver
+        val exported=Lexicon.entries
+        kotlin.concurrent.thread {
+            val result=runCatching {
+                if(requestCode==52) {
+                    checkNotNull(resolver.openOutputStream(uri,"wt")).bufferedWriter().use { it.write(Lexicon.encode(exported)) }
+                    emptyList()
+                } else {
+                    val bytes=checkNotNull(resolver.openInputStream(uri)).use { input ->
+                        val buf=ByteArray(8192)
+                        val out=java.io.ByteArrayOutputStream()
+                        while(true){
+                            val n=input.read(buf)
+                            if(n<0) break
+                            require(out.size()+n<=2_000_000)
+                            out.write(buf,0,n)
+                        }
+                        out.toByteArray()
+                    }
+                    Lexicon.decode(bytes.decodeToString(throwOnInvalidSequence=true).removePrefix("\uFEFF"))
+                }
+            }
+            runOnUiThread {
+                if(isDestroyed || isFinishing) return@runOnUiThread
+                val rows=result.getOrNull()
+                if(rows==null) dialog("File unavailable","Check file access. Imports accept up to 2,000 words, 100 characters each, and 2 MB.")
+                else if(requestCode==52) toast("Personal dictionary exported")
+                else {
+                    val merged=(Lexicon.entries+rows).distinctBy { it.key }
+                    if(merged.size>Lexicon.LIMIT) toast("Too many words. No changes made.")
+                    else if(merged.size==Lexicon.entries.size) toast("No new entries")
+                    else dialog("Import words?","Add ${merged.size-Lexicon.entries.size} personal entries?","Import"){Lexicon.save(merged)}
+                }
+            }
+        }
+    }
+    private var adminState:TextView?=null
+    private fun refreshAdmin(){adminState?.text=if(LocalAdmin.active(this)) "Active" else "Off"}
+    private fun manageAdmin(){
+        if(LocalAdmin.active(this)){
+            dialog("Remove administrator?","Dictation and your saved words will keep working.","Remove"){
+                runCatching { LocalAdmin.remove(this) }.onFailure { toast("Use Device admin apps in Android settings") }
+                refreshAdmin()
+                header.postDelayed({refreshAdmin()},800)
+            }
+        } else dialog("Device administrator","Optional registration only. No device control policies are requested. This cannot grant Accessibility, enable the microphone or prevent Android from stopping the app. Deactivate it here or under Device admin apps before uninstalling.","Review"){
+            try { startActivityForResult(LocalAdmin.request(this),53) }
+            catch(_:RuntimeException){toast("Device administration unavailable on this phone")}
+        }
+    }
+    private var engineLabel:TextView?=null
+    private fun refreshEngine(){
+        val n=Packs.devProgress()
+        engineLabel?.text=when {
+            n!=null && n<0 -> "Stopping…"
+            n!=null -> "${100*n/Packs.dev.bytes}%"
+            Settings.developer && Packs.installed(Packs.dev) -> "Dev"
+            else -> "Standard"
+        }
+    }
+    private fun engine(){
+        val busy=Packs.devProgress()!=null
+        val installed=Packs.installed(Packs.dev)
+        val choices=mutableListOf("Standard · multilingual",when{
+            busy -> "Cancel download"
+            installed -> "TinyASR Dev · English"
+            else -> "Get TinyASR Dev · 33.4 MB"
+        })
+        if(installed) choices.add("Remove TinyASR Dev")
+        AlertDialog.Builder(this).setTitle("Speech model").setItems(choices.toTypedArray()){_,i->
+            when {
+                i==0 -> Settings.set("developer",false)
+                i==2 -> dialog("Remove TinyASR Dev?","English will use the bundled model.","Remove"){Packs.remove(Packs.dev.id);refreshEngine()}
+                busy -> Packs.stop(Packs.dev.id)
+                installed -> {
+                    Settings.set("developer",true)
+                    if("en" !in Settings.languages) Settings.set("languages",Settings.languages+"en")
+                }
+                else -> dialog("Download TinyASR Dev?","G1600 by reubenroy is tuned for English technical terms. Download from Hugging Face, then select it here. Other languages keep their standard models. Recognition runs offline.","Download"){Packs.download(Packs.dev.id)}
+            }
+            refreshEngine()
+        }.setNegativeButton("Close",null).show()
+    }
+    private fun pickColor(key:String,initial:Int,changed:()->Unit){
+        val value=field("#RRGGBB",String.format("#%06X",initial and 0xffffff))
+        val body=column().apply { pad(14,10) }
+        val names=listOf("Green","Blue","Purple","Red","Amber","Teal","White","Charcoal")
+        val colors=listOf("#22C55E","#3B82F6","#A855F7","#EF4444","#F59E0B","#14B8A6","#FFFFFF","#27272A")
+        val sample=label("Preview",16,true).apply{gravity=Gravity.CENTER}
+        fun paint(c:Int){sample.background=rect(c);sample.setTextColor(contrast(c))}
+        paint(initial)
+        for(i in 0..1) body.put(row().apply {
+            for(j in 0..3) {
+                val n=i*4+j
+                val hex=colors[n]
+                val col=Color.parseColor(hex)
+                val square=label(if(initial==col)"✓" else "",18,true,contrast(col)).apply {
+                    contentDescription=names[n];gravity=Gravity.CENTER;background=rect(col,14)
+                    tap {value.setText(hex);paint(col)}
+                }
+                addView(square,LinearLayout.LayoutParams(0,dp(48),1f).apply{setMargins(dp(3),dp(3),dp(3),dp(3))})
+            }
+        })
+        body.gap(10);body.put(value);body.gap(10);body.put(sample,fill,dp(46))
+        value.addTextChangedListener(object:android.text.TextWatcher {
+            override fun beforeTextChanged(s:CharSequence?,start:Int,count:Int,after:Int){}
+            override fun onTextChanged(s:CharSequence?,start:Int,before:Int,count:Int){}
+            override fun afterTextChanged(s:android.text.Editable?){parseHex(s.toString())?.let{paint(it)}}
+        })
+        val d=AlertDialog.Builder(this).setTitle(if(key=="idleColor")"Idle colour" else "Recording colour")
+            .setView(body).setNegativeButton("Cancel",null).setPositiveButton("Apply",null).show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            val col=parseHex(value.text.toString())
+            if(col==null)value.error="Enter a six-digit HEX colour"
+            else {Settings.set(key,col);changed();d.dismiss()}
+        }
+    }
+    private fun parseHex(s:String):Int? {
+        val hex=s.trim().removePrefix("#")
+        return if(hex.matches(Regex("[a-fA-F0-9]{6}"))) Color.parseColor("#"+hex) else null
+    }
+    private fun contrast(c:Int)=if(Color.luminance(c)>.179f) Color.BLACK else Color.WHITE
+    private fun LinearLayout.adjust(title:String,key:String,low:Int,high:Int,value:Int,units:String,change:()->Unit){
+        gap(12)
+        val caption=label("$title · $value$units",15,true)
+        put(caption)
+        put(SeekBar(this@MainActivity).apply {
+            contentDescription=title; max=high-low;progress=value-low
+            setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(s:SeekBar){}
+                override fun onStopTrackingTouch(s:SeekBar){}
+                override fun onProgressChanged(s:SeekBar,n:Int,user:Boolean){
+                    if(!user) return
+                    val x=low+n
+                    caption.text="$title · $x$units"
+                    Settings.set(key,x)
+                    change()
+                }
+            })
+        },fill,dp(48))
+    }
+    private fun LinearLayout.appearance(){
+        val preview=icon(R.drawable.ic_mic,"Mic preview")
+        val stage=app.keyless.local.bubble.PulseFrame(this@MainActivity)
+        val idle=View(this@MainActivity)
+        val recording=View(this@MainActivity)
+        val holder=FrameLayout(this@MainActivity)
+        stage.addView(preview)
+        holder.addView(stage,FrameLayout.LayoutParams(wrap,wrap,Gravity.CENTER))
+        fun refresh(){
+            val size=dp(Settings.size)
+            preview.layoutParams=FrameLayout.LayoutParams(size,size).apply{setMargins(dp(10),dp(10),dp(10),dp(10))}
+            preview.pad(Settings.size/4,Settings.size/4)
+            preview.background=rect(Settings.idleColor,48)
+            preview.setColorFilter(contrast(Settings.idleColor))
+            preview.alpha=Settings.opacity/100f
+            idle.background=rect(Settings.idleColor,20)
+            recording.background=rect(Settings.recordColor,20)
+        }
+        fun demo(){
+            stage.start(false)
+            stage.level=.8f
+            stage.removeCallbacks(endDemo)
+            stage.postDelayed(endDemo,3000)
+        }
+        previewStage=stage
+        put(holder,fill,dp(102))
+        put(action("Preview pulse"){demo()})
+        fun swatch(v:View)=FrameLayout(this@MainActivity).apply {addView(v,FrameLayout.LayoutParams(dp(32),dp(32)))}
+        item("Idle colour","Choose a preset or enter HEX",swatch(idle)){pickColor("idleColor",Settings.idleColor){refresh()}}
+        item("Recording colour","Pulse and recording controls",swatch(recording)){pickColor("recordColor",Settings.recordColor){refresh();demo()}}
+        refresh()
+        adjust("Size","size",32,80,Settings.size," dp"){refresh()}
+        adjust("Opacity","opacity",25,100,Settings.opacity,"%"){refresh()}
+        toggle("Pulse while active","Responds to your voice and slows while processing","pulse",Settings.pulse)
+        adjust("Pulse speed","speed",50,200,Settings.speed,"%"){demo()}
+        adjust("Pulse intensity","intensity",10,100,Settings.intensity,"%"){demo()}
+        put(action("Reset appearance"){Settings.resetAppearance();show(1)})
+    }
+    private var previewStage:app.keyless.local.bubble.PulseFrame?=null
+    private val endDemo=Runnable {previewStage?.stop()}
     private fun languages() {
         packRows.clear()
-        content.put(label("Select one or more languages. When several are on, Keyless Local detects which one you speak.",15,false,muted).apply { pad(4,12) })
+        content.put(label("Select one or more languages. When several are on, Keyless Local Plus detects which one you speak.",15,false,muted).apply { pad(4,12) })
         val built=content.group("Included")
         val optional=content.group("More languages")
         for(p in Packs.all.sortedBy { it.languages.first().name }) {

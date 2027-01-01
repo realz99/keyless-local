@@ -27,7 +27,22 @@ object Settings {
     val livePreview get() = p.getBoolean("livePreview", true)
     val haptics get() = p.getBoolean("haptics", true)
     val keepHistory get() = p.getBoolean("keepHistory", false)
-    val bubbleScale get() = p.getFloat("bubbleScale", 1f).coerceIn(.7f, 1.4f)
+    val contacts get()=p.getBoolean("contacts",false)
+    val developer get()=p.getBoolean("developer",false)
+    val idleColor get()=p.getInt("idleColor",0xfff59e0b.toInt())
+    val recordColor get()=p.getInt("recordColor",0xff14b8a6.toInt())
+    val size get()=p.getInt("size",58).coerceIn(32,80)
+    val bubbleScale get()=size/52f
+    val opacity get()=p.getInt("opacity",100).coerceIn(25,100)
+    val pulse get()=p.getBoolean("pulse",true)
+    val speed get()=p.getInt("speed",100).coerceIn(50,200)
+    val intensity get()=p.getInt("intensity",75).coerceIn(10,100)
+    fun resetAppearance(){
+        val e=p.edit()
+        for(k in listOf("size","opacity","idleColor","recordColor","speed","intensity","pulse")) e.remove(k)
+        e.apply()
+        Bus.send("settings")
+    }
     val setupDone get() = p.getBoolean("setupDone", false)
 
     /** Where the bubble was dragged to: its side, and its height above the keyboard in dp. */
@@ -41,7 +56,8 @@ object Settings {
     fun set(key: String, value: Any?) {
         val e = p.edit()
         when (key) {
-            "compatibility", "enabled", "removeFillers", "livePreview", "haptics", "keepHistory", "setupDone" -> e.putBoolean(key, value as Boolean)
+            "idleColor", "recordColor", "size", "opacity", "speed", "intensity" -> e.putInt(key,value as Int)
+            "contacts","developer","pulse","compatibility", "enabled", "removeFillers", "livePreview", "haptics", "keepHistory", "setupDone" -> e.putBoolean(key, value as Boolean)
             "bubbleScale" -> e.putFloat(key, (value as Number).toFloat())
             "languages", "words" -> e.putString(key, JSONArray(value as List<*>).toString())
             else -> throw IllegalArgumentException("no setting called $key")

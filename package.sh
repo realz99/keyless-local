@@ -10,7 +10,7 @@ mkdir -p "$B"
 rm -rf "$B"/{gen,java,dex}
 mkdir "$B"/{gen,java,dex}
 "$BT/aapt2" compile --dir app/res -o "$B/res.zip"
-"$BT/aapt2" link --manifest app/AndroidManifest.xml --java "$B/gen" -I "$A" --min-sdk-version 30 --target-sdk-version 36 --version-code 2 --version-name 1.0.1 -A app/assets -0 packed -o "$B/raw.apk" "$B/res.zip"
+"$BT/aapt2" link --manifest app/AndroidManifest.xml --java "$B/gen" -I "$A" --min-sdk-version 30 --target-sdk-version 36 --custom-package app.keyless.local --version-code 3 --version-name 1.0.2 -A app/assets -0 packed -o "$B/raw.apk" "$B/res.zip"
 javac --release 11 -d "$B/java" $(find "$B/gen" -name '*.java')
 SHIZUKU=$(printf ":%s" vendor/shizuku/*.jar)
 kotlinc -J-Xmx768m app/kotlin -jvm-target 11 -classpath "$A:$B/java$SHIZUKU" -d "$B/kotlin.jar"
@@ -23,8 +23,8 @@ zip -q -0 raw.apk lib/*/*.so
 umask 077
 if [[ ! -e local.jks ]]; then
   openssl rand -hex 24 > signing.pass
-  keytool -genkeypair -keystore local.jks -storepass:file signing.pass -alias keylesslocal -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Keyless Local personal build"
+  keytool -genkeypair -keystore local.jks -storepass:file signing.pass -alias keylesslocal -keyalg RSA -keysize 3072 -validity 10000 -dname "CN=Keyless Local Plus"
 fi
-"$BT/apksigner" sign --ks local.jks --ks-pass file:signing.pass --out Keyless-Local-1.0.1.apk aligned.apk
-"$BT/apksigner" verify --verbose --print-certs Keyless-Local-1.0.1.apk
-"$BT/zipalign" -c -P 16 4 Keyless-Local-1.0.1.apk
+"$BT/apksigner" sign --ks local.jks --ks-pass file:signing.pass --out Keyless-Local-Plus-1.0.2.apk aligned.apk
+"$BT/apksigner" verify --verbose --print-certs Keyless-Local-Plus-1.0.2.apk
+"$BT/zipalign" -c -P 16 4 Keyless-Local-Plus-1.0.2.apk

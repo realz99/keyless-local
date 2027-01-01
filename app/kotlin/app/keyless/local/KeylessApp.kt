@@ -10,6 +10,8 @@ class KeylessApp : Application() {
     override fun onCreate() {
         super.onCreate()
         Settings.init(this)
+        app.keyless.local.data.Lexicon.init(this)
+        app.keyless.local.data.NameBook.init(this)
         History.init(this)
         Packs.init(this)
         Speech.init(this)

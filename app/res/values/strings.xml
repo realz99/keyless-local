@@ -1,6 +1,7 @@
 <resources>
-    <string name="service_label">Keyless Local</string>
+    <string name="service_label">Keyless Local Plus</string>
     <string name="service_summary">Shows the mic button while your keyboard is open</string>
-    <string name="service_description">Keyless Local uses this to notice when your keyboard opens, show its mic button above it, and type what you said into the field you are in. It reads only the text in that field, to get spaces and capitals right, and stays away from password fields. Nothing it sees, and nothing you say, leaves the phone.</string>
+    <string name="service_description">Keyless Local Plus uses this to notice when your keyboard opens, show its mic button above it, and type what you said into the field you are in. It reads only the text in that field, to get spaces and capitals right, and stays away from password fields. Nothing it sees, and nothing you say, leaves the phone.</string>
     <string name="voice_label">Voice dictation</string>
+    <string name="admin_description">Optional registration without device policies. Does not control Accessibility.</string>
 </resources>

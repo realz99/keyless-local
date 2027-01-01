@@ -47,11 +47,14 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
         WRAP_CONTENT, WRAP_CONTENT, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY, FLAGS, PixelFormat.TRANSLUCENT,
     ).apply {
         layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
-        title = "Keyless Local"
+        title = "Keyless Local Plus"
         setFitInsetsTypes(0)
     }
 
+    private val stage=PulseFrame(service)
+    private var appearance:List<Int>?=null
     private val mic: ImageView
+    private val activeMic: ImageView
     private val pill: LinearLayout
     private val wave: WaveView
     private val time: TextView
@@ -110,10 +113,17 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
         }
         cancel = icon(c, R.drawable.ic_close, "Cancel", 0xCCFFFFFF.toInt())
         done = icon(c, R.drawable.ic_check, "Done", INK).apply { background = fill(Color.WHITE, 40f, false) }
+        activeMic = icon(c,R.drawable.ic_mic,"Microphone active",Color.BLACK).apply {
+            isClickable=false
+            isFocusable=false
+            importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        stage.badge=activeMic
         pill = LinearLayout(c).apply {
             gravity = Gravity.CENTER_VERTICAL
             background = fill(INK, 40f)
             addView(cancel)
+            addView(activeMic)
             addView(wave)
             addView(time)
             addView(done)
@@ -140,7 +150,6 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
         }
         root.orientation = LinearLayout.VERTICAL
         root.addView(card)
-        val stage = FrameLayout(c)
         stage.addView(mic)
         stage.addView(pill)
         stage.addView(noticeRow)
@@ -156,14 +165,25 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
 
     /** Sizes follow the setting, so they are set each time the bubble appears. */
     private fun measure() {
-        scale = minOf(Settings.bubbleScale, (screen().first - dp(24)).toFloat() / dp(244))
+        appearance=listOf(Settings.size,Settings.idleColor,Settings.recordColor,Settings.opacity)
+        mic.background=fill(Settings.idleColor,50f)
+        mic.setColorFilter(if(Color.luminance(Settings.idleColor)>.179f) Color.BLACK else Color.WHITE)
+        mic.alpha=Settings.opacity/100f
+        done.background=fill(Settings.recordColor,50f)
+        done.setColorFilter(if(Color.luminance(Settings.recordColor)>.179f) Color.BLACK else Color.WHITE)
+        scale = minOf(Settings.bubbleScale.coerceIn(.9f,1.35f), (screen().first - dp(24)).toFloat() / dp(244))
         fun s(v: Float) = dp(v * scale)
-        val pad = s(6f)
-        mic.layoutParams = FrameLayout.LayoutParams(s(52f), s(52f)).apply { setMargins(pad, pad, pad, pad) }
-        mic.setPadding(s(14f), s(14f), s(14f), s(14f))
+        val pad = dp(9)
+        mic.layoutParams = FrameLayout.LayoutParams(dp(Settings.size), dp(Settings.size)).apply { setMargins(pad, pad, pad, pad) }
+        val inset=dp(Settings.size/4)
+        mic.setPadding(inset,inset,inset,inset)
         pill.layoutParams = FrameLayout.LayoutParams(s(232f), s(52f)).apply { setMargins(pad, pad, pad, pad) }
         cancel.layoutParams = LinearLayout.LayoutParams(s(52f), s(52f))
         cancel.setPadding(s(15f), s(15f), s(15f), s(15f))
+        activeMic.layoutParams=LinearLayout.LayoutParams(s(26f),s(26f)).apply { marginEnd=s(7f) }
+        activeMic.setPadding(s(5f),s(5f),s(5f),s(5f))
+        activeMic.background=fill(Settings.recordColor,40f,false)
+        activeMic.setColorFilter(if(Color.luminance(Settings.recordColor)>.179f) Color.BLACK else Color.WHITE)
         wave.layoutParams = LinearLayout.LayoutParams(0, s(28f), 1f)
         time.textSize = 13f * scale
         time.setPadding(s(8f), 0, s(10f), 0)
@@ -191,7 +211,7 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
     // ---- States ----
 
     fun idle() {
-        if (attached && resting && scale == minOf(Settings.bubbleScale, (screen().first - dp(24)).toFloat() / dp(244))) return
+        if (attached && resting && appearance==listOf(Settings.size,Settings.idleColor,Settings.recordColor,Settings.opacity) && scale == minOf(Settings.bubbleScale.coerceIn(.9f,1.35f), (screen().first - dp(24)).toFloat() / dp(244))) return
         measure()
         only(mic)
         attach()
@@ -218,6 +238,7 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
         time.visibility = View.VISIBLE
         setTime(0, false)
         only(pill)
+        stage.start(false)
         wave.mode = WaveView.Mode.LISTENING
         params.flags = FLAGS or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
         attach()
@@ -229,6 +250,7 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
         cancel.visibility = View.INVISIBLE
         done.visibility = View.INVISIBLE
         time.visibility = View.GONE
+        stage.start(true)
         wave.mode = WaveView.Mode.WORKING
     }
 
@@ -239,14 +261,16 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
         noticeAction.visibility = if (action == null) View.GONE else View.VISIBLE
         onNoticeTap = onTap
         only(noticeRow)
+        stage.flash(false)
         wave.mode = WaveView.Mode.OFF
         attach()
     }
 
-    fun typed() = tick()
+    fun typed() { tick(); stage.flash(true) }
 
     /** Back to the resting mic; the caller then decides whether it stays. */
     fun settle() {
+        stage.stop()
         wave.mode = WaveView.Mode.OFF
         params.flags = FLAGS
         measure()
@@ -254,7 +278,7 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
         if (attached) wm.updateViewLayout(root, params)
     }
 
-    fun setLevel(v: Float) = wave.push(v)
+    fun setLevel(v: Float) { stage.level=v; wave.push(v) }
 
     fun setPreview(text: String) {
         card.text = text

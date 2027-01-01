@@ -3,7 +3,7 @@ use keyless_engine::Engine;
 fn main() {
     let a: Vec<_> = std::env::args().skip(1).collect();
     let engine = Engine::load(&a[0], &a[1], Some(&a[2]), 2).unwrap();
-    for lang in ["en","es","it","pt"] {
+    for lang in if a[0].ends_with("dev.tzf") { vec!["en","ru","uk"] } else { vec!["en","es","it","pt"] } {
         assert!(engine.langs().iter().any(|s| s == lang));
         let mut take=engine.dictate(lang,&[],4,true).unwrap();
         for _ in 0..40 { take.push(&[0.0;800]); }

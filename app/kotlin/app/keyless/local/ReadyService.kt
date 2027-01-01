@@ -63,7 +63,7 @@ class ReadyService : Service() {
             else -> "Floating mic ready · Mic idle"
         }
         return Notification.Builder(this,CHANNEL).apply {
-            setSmallIcon(R.drawable.ic_mic); setContentTitle("Keyless Local")
+            setSmallIcon(R.drawable.ic_mic); setContentTitle("Keyless Local Plus")
             setContentText(text); setContentIntent(open); setOngoing(true)
             setOnlyAlertOnce(true); setShowWhen(false); setCategory(Notification.CATEGORY_SERVICE)
             if(Build.VERSION.SDK_INT>=31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)

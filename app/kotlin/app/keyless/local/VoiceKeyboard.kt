@@ -118,9 +118,9 @@ class VoiceKeyboard : InputMethodService() {
     private fun record() {
         if(!eligible() || working || KeylessService.running?.busy==true) return ready("Finish the floating mic first")
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED)
-            return ready("Allow microphone access in Keyless Local first")
+            return ready("Allow microphone access in Keyless Local Plus first")
         val id=++session
-        val t=Speech.Take(Settings.words){ if(session==id && recorder!=null) message.text=it.takeLast(115) }
+        val t=Speech.Take(app.keyless.local.data.Lexicon.hints()){ if(session==id && recorder!=null) message.text=it.takeLast(115) }
         val r=Recorder(this,{ Speech.feed(t,it) },{}, { if(it && id==session) message.text="Microphone is in use" },
             { if(session==id){ stop(); ready("Recording stopped. Try again.") } })
         Speech.begin(t)
@@ -153,7 +153,7 @@ class VoiceKeyboard : InputMethodService() {
                 session==id && eligible() && connection.commitText(fitted,1)
             }.getOrDefault(false)
             if(ok && Settings.keepHistory && info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING==0)
-                History.add(text,"Keyless Voice",result.lang,result.seconds)
+                History.add(text,"Keyless Voice Plus",result.lang,result.seconds)
             ready(if(ok) "Inserted · Tap Keyboard to switch back" else "The field didn’t accept the text")
         }
     }

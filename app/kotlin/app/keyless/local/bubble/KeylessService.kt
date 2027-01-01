@@ -270,7 +270,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
             notice("Keyless needs the microphone", "Allow") { openApp() }
             return false
         }
-        val t = Speech.Take(Settings.words) { if (state == State.LISTENING) bubble.setPreview(it) }
+        val t = Speech.Take(app.keyless.local.data.Lexicon.hints()) { if (state == State.LISTENING) bubble.setPreview(it) }
         val r = Recorder(
             this,
             onAudio = { Speech.feed(t, it) },
@@ -345,8 +345,8 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
                 if (running !== this) return@insert
                 if (!sameField()) return@insert settle()
                 if (typed) {
-                    bubble.typed()
                     settle()
+                    overlay?.typed()
                 } else {
                     notice("Couldn’t type here", "Copy") { inserter.copy(text) }
                 }
@@ -359,7 +359,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
         startedEditor = null
         startedNode = null
         state = State.IDLE
-        bubble.settle()
+        overlay?.settle()
         look()
     }
 

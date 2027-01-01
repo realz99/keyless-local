@@ -158,7 +158,8 @@ object Speech {
         t.busyMs += SystemClock.elapsedRealtime() - at
         if (s != t.shown) {
             t.shown = s
-            main.post { if (!t.over) t.onPreview(s) }
+            val preview=app.keyless.local.data.Lexicon.correct(s)
+            main.post { if (!t.over) t.onPreview(preview) }
         }
     }
 
@@ -189,7 +190,7 @@ object Speech {
                 if (t.handle != 0L) {
                     val h = t.handle
                     t.handle = 0 // freed by finish, also when it throws
-                    text = Native.finish(h)
+                    text = app.keyless.local.data.Lexicon.correct(Native.finish(h))
                 }
             }
             close(t)

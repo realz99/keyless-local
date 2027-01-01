@@ -46,6 +46,15 @@ object History {
         save()
     }
 
+    fun revise(id:Long,text:String) {
+        synchronized(items) {
+            val i=items.indexOfFirst { it["id"]==id }
+            if(i<0) return
+            items[i]=items[i]+("text" to text)
+        }
+        save()
+    }
+
     fun remove(id: Long) {
         synchronized(items) { items.removeAll { it["id"] == id } }
         save()

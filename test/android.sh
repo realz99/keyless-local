@@ -22,9 +22,9 @@ while read -r sha path; do
     printf '%s  %s\n' "$sha" "$jar" | sha256sum -c --quiet -
 done < test/android-deps.sha256
 cat > "$D/classes/com/android/tools/test_config.properties" <<CONFIG
-android_resource_apk=$B/Keyless-Local-1.0.1.apk
+android_resource_apk=$B/Keyless-Local-Plus-1.0.2.apk
 android_merged_manifest=$PWD/app/AndroidManifest.xml
-android_custom_package=app.keyless.local
+android_custom_package=app.keyless.local.plus
 android_merged_assets=$PWD/app/assets
 android_merged_resources=$PWD/app/res
 CONFIG

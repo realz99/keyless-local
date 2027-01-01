@@ -18,8 +18,8 @@ import kotlin.concurrent.thread
 
 object AccessCheck {
     fun adbGrants(sdk:Int)=listOfNotNull(
-        "adb shell pm grant --user current app.keyless.local android.permission.RECORD_AUDIO",
-        if(sdk>=33) "adb shell pm grant --user current app.keyless.local android.permission.POST_NOTIFICATIONS" else null
+        "adb shell pm grant --user current app.keyless.local.plus android.permission.RECORD_AUDIO",
+        if(sdk>=33) "adb shell pm grant --user current app.keyless.local.plus android.permission.POST_NOTIFICATIONS" else null
     ).joinToString("\n")
 
     fun selected(c:Context):Boolean? = runCatching {
@@ -58,7 +58,8 @@ object AccessCheck {
             manager.getNotificationChannel(ReadyService.CHANNEL)?.importance!=android.app.NotificationManager.IMPORTANCE_NONE
         val exempt=c.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(c.packageName)
         val audio=c.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
-        return listOfNotNull("Keyless Local 1.0.1 · Android ${Build.VERSION.RELEASE}",
+        return listOfNotNull("Keyless Local Plus 1.0.2 · Android ${Build.VERSION.RELEASE}",
+            "Device administrator · "+if(LocalAdmin.active(c)) "Active" else "Off",
             "Accessibility · ${status(c)}",
             "Last connected · "+if(last==0L) "Not yet recorded" else time(last),
             h.getString("fault",null)?.let { "Last issue · $it" },
@@ -80,7 +81,7 @@ class AppOpsProbe : Binder() {
         const val READ=IBinder.FIRST_CALL_TRANSACTION
     }
     private fun checkOp(op:String):String {
-        val process=ProcessBuilder("/system/bin/cmd","appops","get","--user","current","app.keyless.local",op)
+        val process=ProcessBuilder("/system/bin/cmd","appops","get","--user","current","app.keyless.local.plus",op)
             .redirectErrorStream(true).start()
         try {
             if(!process.waitFor(2,TimeUnit.SECONDS)) return "Timed out"
@@ -123,7 +124,7 @@ class ShizukuCheck(private val host:Activity,private val display:(String)->Unit)
     fun runCheck() {
         if(bound) return
         try {
-            if(!Shizuku.pingBinder()) return display("Start Shizuku and reopen Keyless Local, then try again.")
+            if(!Shizuku.pingBinder()) return display("Start Shizuku and reopen Keyless Local Plus, then try again.")
             if(Shizuku.isPreV11()) return display("Please update Shizuku.")
             if(Shizuku.checkSelfPermission()==PackageManager.PERMISSION_GRANTED) bind()
             else { awaiting=true; Shizuku.requestPermission(23) }
