@@ -1,0 +1,52 @@
+name: Publish signed Keyless Local Plus 1.0.2
+on:
+  push:
+    branches: [release/signed-1.0.2]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'realz99/keyless-local' && github.ref == 'refs/heads/release/signed-1.0.2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the signed package template and bundled assets
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch -q --depth=1 https://github.com/realz99/keyless-local.git "$GITHUB_SHA"
+          git archive "$GITHUB_SHA" -- app/assets/models model-parts dist/apk-template.gz | tar -xf -
+      - name: Restore the original APK and check its exact digest
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import gzip, hashlib
+          apk = bytearray(gzip.decompress(Path('dist/apk-template.gz').read_bytes()))
+          model = b''.join(Path(f'model-parts/en-es-it-pt.tzf.packed.{i:02d}').read_bytes() for i in range(10))
+          apk[143092:143092 + len(model)] = model
+          for at, name in [(32345008, 'silero_vad.onnx'), (34281940, 'tinylid.bin'), (38160024, 'tinypar.tpar')]:
+              data = Path(f'app/assets/models/{name}.packed').read_bytes()
+              apk[at:at + len(data)] = data
+          if hashlib.sha256(apk).hexdigest() != '8b993e1810ef39113b24f9996788ad3909dc25048c2249c08adf562df6dbd67e':
+              raise SystemExit('APK does not match the signed build')
+          Path('Keyless-Local-Plus-1.0.2.apk').write_bytes(apk)
+          PY
+          sha256sum Keyless-Local-Plus-1.0.2.apk > Keyless-Local-Plus-1.0.2.apk.sha256
+          sha256sum -c Keyless-Local-Plus-1.0.2.apk.sha256
+      - name: Publish the verified APK for the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v1.0.2 Keyless-Local-Plus-1.0.2.apk Keyless-Local-Plus-1.0.2.apk.sha256 \
+            --repo realz99/keyless-local --target 9bbbeefd5418f331f00af2180c2f1be450b4ab00 \
+            --title 'Keyless Local Plus 1.0.2' \
+            --notes 'Android 11+, arm64-v8a and x86_64. Plus has a new signing identity and installs separately from Keyless Local 1.0.1. Keep your existing app and data. Enable only one floating mic at a time.
+
+          In Settings → Speech → Your words, turn on Use contact names automatically and approve Contacts to refresh names locally. Personal spelling rules, correction learning from Recent, search and import/export are available. The automatic name list stays in memory. Up to 64 recognition hints are used per take.
+
+          Settings → Mic button has colours, HEX, opacity, size and sound-reactive pulses. Choose Speech model to download optional TinyASR Dev for English. Device administrator registration is optional and requests no control policies. It cannot grant Accessibility. Includes Always ready, Vivo compatibility, ADB setup, optional Shizuku checks and Keyless Voice Plus.
+
+          Verified APK signing, Android 14/15 simulations and host speech recognition. Physical Vivo testing pending.'
+
