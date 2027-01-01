@@ -1,0 +1,45 @@
+name: Publish signed Keyless Local 1.0.0
+on:
+  push:
+    branches: [release/signed-1.0.0]
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'realz99/keyless-local' && github.ref == 'refs/heads/release/signed-1.0.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Read the signed package template and bundled assets
+        run: |
+          set -euo pipefail
+          git init -q
+          git fetch -q --depth=1 https://github.com/realz99/keyless-local.git "$GITHUB_SHA"
+          git archive "$GITHUB_SHA" -- app/assets/models model-parts dist/apk-template.gz | tar -xf -
+      - name: Restore the original APK and check its exact digest
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import gzip, hashlib
+          apk = bytearray(gzip.decompress(Path('dist/apk-template.gz').read_bytes()))
+          model = b''.join(Path(f'model-parts/en-es-it-pt.tzf.packed.{i:02d}').read_bytes() for i in range(10))
+          apk[134512:134512 + len(model)] = model
+          for at, name in [(32336428, 'silero_vad.onnx'), (34273360, 'tinylid.bin'), (38151444, 'tinypar.tpar')]:
+              data = Path(f'app/assets/models/{name}.packed').read_bytes()
+              apk[at:at + len(data)] = data
+          if hashlib.sha256(apk).hexdigest() != '7ee56d39f1a198ec260850915a68b04f6a3b0a78a502c81d36e4c1d87a1ee8a8':
+              raise SystemExit('APK does not match the signed build')
+          Path('Keyless-Local-1.0.0.apk').write_bytes(apk)
+          PY
+          sha256sum Keyless-Local-1.0.0.apk > Keyless-Local-1.0.0.apk.sha256
+          sha256sum -c Keyless-Local-1.0.0.apk.sha256
+      - name: Publish the verified APK for the source commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release create v1.0.0 Keyless-Local-1.0.0.apk Keyless-Local-1.0.0.apk.sha256 \
+            --repo realz99/keyless-local --target 4be5e90f3ba0e5f88cf9d6fd92fd3445ea9be58d \
+            --title 'Keyless Local 1.0.0' \
+            --notes 'Download Keyless-Local-1.0.0.apk below for Android 11 or later on arm64-v8a and x86_64. This independent build includes offline TinyASR dictation in English, Spanish, Italian and Portuguese. Grant microphone permission and enable Keyless Local under Accessibility. Only enable accessibility services you trust. History starts off. The speech engine was tested on the build host. Android device testing is pending.'
