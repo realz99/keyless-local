@@ -20,6 +20,8 @@ object Settings {
     /** Languages to listen for; with several, the spoken one is detected. Never empty. */
     val languages get() = list("languages", listOf("en")).ifEmpty { listOf("en") }
     val words get() = list("words", emptyList())
+    val compatibility get() = p.getBoolean("compatibility",
+        android.os.Build.MANUFACTURER.equals("vivo",true) || android.os.Build.BRAND.equals("vivo",true))
     val enabled get() = p.getBoolean("enabled", true)
     val removeFillers get() = p.getBoolean("removeFillers", true)
     val livePreview get() = p.getBoolean("livePreview", true)
@@ -39,7 +41,7 @@ object Settings {
     fun set(key: String, value: Any?) {
         val e = p.edit()
         when (key) {
-            "enabled", "removeFillers", "livePreview", "haptics", "keepHistory", "setupDone" -> e.putBoolean(key, value as Boolean)
+            "compatibility", "enabled", "removeFillers", "livePreview", "haptics", "keepHistory", "setupDone" -> e.putBoolean(key, value as Boolean)
             "bubbleScale" -> e.putFloat(key, (value as Number).toFloat())
             "languages", "words" -> e.putString(key, JSONArray(value as List<*>).toString())
             else -> throw IllegalArgumentException("no setting called $key")

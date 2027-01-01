@@ -1,0 +1,6 @@
+<input-method xmlns:android="http://schemas.android.com/apk/res/android"
+    android:settingsActivity="app.keyless.local.MainActivity"
+    android:supportsSwitchingToNextInputMethod="true">
+    <subtype android:imeSubtypeMode="keyboard" android:imeSubtypeLocale="en_GB"
+        android:label="@string/voice_label" android:isAsciiCapable="false" />
+</input-method>

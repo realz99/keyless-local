@@ -1,6 +1,7 @@
 package app.keyless.local.speech
 
 import android.annotation.SuppressLint
+import app.keyless.local.ReadyService
 import android.content.Context
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -57,7 +58,8 @@ class Recorder(
             r.release()
             return false
         }
-        r.registerAudioRecordingCallback(main::post, watch)
+        val registered = runCatching { r.registerAudioRecordingCallback(main::post, watch) }.isSuccess
+        ReadyService.microphone(true)
         on = true
         loop = thread(name = "keyless-mic") {
             Process.setThreadPriority(Process.THREAD_PRIORITY_URGENT_AUDIO)
@@ -72,7 +74,7 @@ class Recorder(
                 }
                 piece(buf, n)
             }
-            r.unregisterAudioRecordingCallback(watch)
+            if (registered) runCatching { r.unregisterAudioRecordingCallback(watch) }
             try { r.stop() } catch (_: IllegalStateException) {}
             // What was already recorded when the person tapped done: usually the end of the last word.
             while (!failed) {
@@ -81,7 +83,7 @@ class Recorder(
                 piece(buf, n)
             }
             r.release()
-            if (failed) main.post(onError)
+            if (failed) main.post { ReadyService.microphone(false); onError() }
         }
         return true
     }
@@ -111,6 +113,7 @@ class Recorder(
         on = false
         loop?.join(500)
         loop = null
+        ReadyService.microphone(false)
     }
 
     companion object {

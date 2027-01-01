@@ -43,8 +43,100 @@ class MainActivity : Activity() {
     private var draft = ""
     private var historyLimit = 12
     private val packRows = mutableMapOf<String,TextView>()
+    private var sessionSwitch:Switch?=null
+    private var check:ShizukuCheck?=null
+    private var pendingStart=false
+    private var resumed=false
+    private fun LinearLayout.readyToggle() {
+        val sw=Switch(this@MainActivity).apply {
+            contentDescription="Always ready"
+            isChecked=ReadyService.active
+            setOnClickListener {
+                val start=isChecked
+                isChecked=ReadyService.active
+                if(start) requestReady()
+                else stopService(Intent(this@MainActivity,ReadyService::class.java))
+            }
+        }
+        sessionSwitch=sw
+        item("Always ready","Keep dictation available with an ongoing notification. The mic stays idle until you tap or hold it.",sw){sw.performClick()}
+    }
+    private fun requestReady() {
+        if(!resumed){ pendingStart=true; return }
+        val manager=getSystemService(android.app.NotificationManager::class.java)
+        when {
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO)!=PackageManager.PERMISSION_GRANTED ->
+                requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),21)
+            android.os.Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED ->
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS),22)
+            !manager.areNotificationsEnabled() || manager.getNotificationChannel(ReadyService.CHANNEL)?.importance==android.app.NotificationManager.IMPORTANCE_NONE ->
+                notificationHelp()
+            else -> try { startForegroundService(Intent(this,ReadyService::class.java)) }
+                catch(_:RuntimeException){ toast("Android blocked the service. Check app permissions.") }
+        }
+    }
+    private fun notificationHelp() {
+        dialog("Allow notifications","Enable notifications for Keyless Local and the Always ready channel. Then turn Always ready on again.","Settings"){
+            try { startActivity(Intent(SystemSettings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(SystemSettings.EXTRA_APP_PACKAGE,packageName)) }
+            catch(_:ActivityNotFoundException){info()}
+        }
+    }
+    private fun batteryHelp() {
+        dialog("Allow background use","Open App info and look for Battery or Background power usage. Allow Keyless Local to run in the background. On Vivo, also look for Auto-start in Settings. Menu names vary. This may use more battery.\n\nAndroid can still stop the service. After restarting the phone, open Keyless Local and turn Always ready back on.","App info"){ info() }
+    }
+    private fun connection(extra:String?=null) {
+        val report=AccessCheck.report(this)+(extra?.let { "\n\nShizuku check\n$it" } ?: "")
+        AlertDialog.Builder(this).setTitle("Connection check").setMessage(report)
+            .setNegativeButton("Close",null)
+            .setNeutralButton("Copy"){_,_->
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Keyless connection",report))
+            }.setPositiveButton("Check with Shizuku"){_,_->
+                dialog("Check app permissions?","Shizuku grants powerful system access. Keyless Local uses it only to read its own restricted settings, background and microphone rules. It cannot keep Accessibility enabled. You can revoke access in Shizuku afterwards.","Check"){
+                    if(check==null) check=ShizukuCheck(this){ connection(it) }
+                    check?.runCheck()
+                }
+            }.show()
+    }
+    private fun adbSetup() {
+        val grants=AccessCheck.adbGrants(android.os.Build.VERSION.SDK_INT)
+        val exempt=getSystemService(android.os.PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+        val power="adb shell cmd deviceidle whitelist "+(if(exempt) "-" else "+")+packageName
+        val step=if(exempt) "Remove battery exemption" else "Allow background use during Doze"
+        val options=arrayOf("Dictation permissions",step,"Check current access")
+        AlertDialog.Builder(this).setTitle("ADB setup").setItems(options){_,i->
+            when(i){
+                0 -> adbCommands("Dictation permissions",grants,
+                    "Grant microphone access and, on Android 13 or later, notifications. Revoke them in App info. Enable Accessibility yourself in Android settings.")
+                1 -> adbCommands(step,power,if(exempt)
+                    "Restore Android’s usual battery limits for Keyless Local."
+                    else "Optional. Relaxes battery limits for Keyless Local and may increase battery use. To undo it, reopen ADB setup and choose Remove battery exemption. Vivo may apply other limits.")
+                else -> connection()
+            }
+        }.setNegativeButton("Close",null).show()
+    }
+    private fun adbCommands(title:String,commands:String,detail:String) {
+        AlertDialog.Builder(this).setTitle(title)
+            .setMessage("$detail\n\nRun on a trusted computer connected to this phone with ADB. Copying does not run anything.\n\n$commands\n\nReturn to Connection check to verify. Turn off debugging when finished.")
+            .setPositiveButton("Copy commands"){_,_->
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Keyless ADB",commands))
+                toast("Copied")
+            }.setNegativeButton("Close",null).show()
+    }
+    private fun voiceHelp() {
+        AlertDialog.Builder(this).setTitle("Keyless Voice")
+            .setMessage("Dictate without Accessibility. Enable Keyless Voice in Android keyboard settings. Return here, tap Choose keyboard and select Keyless Voice.\n\nTap a text field, then Dictate. Tap Stop & type to insert your words. Tap Keyboard to switch back. Only enable keyboards you trust.")
+            .setPositiveButton("Settings"){_,_->
+                try { startActivity(Intent(SystemSettings.ACTION_INPUT_METHOD_SETTINGS)) }
+                catch(_:ActivityNotFoundException){toast("Search for keyboards in Android Settings")}
+            }.setNeutralButton("Choose keyboard"){_,_->getSystemService(InputMethodManager::class.java).showInputMethodPicker()}
+            .setNegativeButton("Close",null).show()
+    }
     private val events: (String,Any?) -> Unit = { event, value ->
         when {
+            event == "ready" -> {
+                sessionSwitch?.isChecked=ReadyService.active
+                if(value!=null) toast(value.toString())
+            }
             event == "history" && page == 0 -> drawHistory()
             event == "service" && page == 0 -> drawSetup()
             event == "packs" && page == 2 -> {
@@ -136,8 +228,15 @@ class MainActivity : Activity() {
         show(b?.getInt("page")?:0)
         Bus.add(events)
     }
-    override fun onDestroy(){ Bus.remove(events); super.onDestroy() }
-    override fun onResume(){ super.onResume(); if(page==0) drawSetup() }
+    override fun onDestroy(){ check?.dispose(); Bus.remove(events); super.onDestroy() }
+    override fun onResume(){
+        super.onResume()
+        resumed=true
+        sessionSwitch?.isChecked=ReadyService.active
+        if(page==0) drawSetup()
+        if(pendingStart){ pendingStart=false; requestReady() }
+    }
+    override fun onPause(){ resumed=false; super.onPause() }
     override fun onSaveInstanceState(b:Bundle) {
         super.onSaveInstanceState(b)
         b.putInt("page",page)
@@ -162,6 +261,8 @@ class MainActivity : Activity() {
     }
     private fun home() {
         setup=column(); content.put(setup); drawSetup()
+        content.gap(12)
+        content.put(column().apply { background=rect(); pad(16,0); readyToggle() })
         content.gap(24); content.put(label("Try it",16,true)); content.gap(10)
         tryIt=EditText(this).apply {
             background=rect(); minHeight=dp(110); gravity=Gravity.TOP or Gravity.START
@@ -180,6 +281,8 @@ class MainActivity : Activity() {
         setup.removeAllViews()
         val mic=checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED
         val access=KeylessService.running!=null
+        setup.gap(8)
+        setup.put(label("Accessibility · "+AccessCheck.status(this),15,true,if(access) ink else coral).apply { tap { connection() }; pad(4,10) })
         if(mic && access) {
             setup.apply { gap(6); background=null; put(row().apply {
                 background=rect(); pad(14,0)
@@ -187,7 +290,7 @@ class MainActivity : Activity() {
             }) }
             return
         }
-        setup.gap(12); setup.put(label("Keyless Local needs your help to work.",16,true)); setup.gap(12)
+        setup.gap(6)
         val block=row().apply { gravity=Gravity.TOP; background=rect(); pad(16,16) }
         block.put(icon(if(!mic) R.drawable.ic_mic else R.drawable.ic_keyboard,""),dp(23),dp(23))
         val body=column().apply { setPadding(dp(14),0,0,0) }
@@ -206,14 +309,21 @@ class MainActivity : Activity() {
                     catch(_:ActivityNotFoundException){ startActivity(Intent(SystemSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 }
             },wrap)
+            body.put(action("Connection check"){connection()},wrap)
+            body.put(action("Use voice keyboard"){voiceHelp()},wrap)
             body.put(action("Can’t switch it on?"){
-                dialog("Restricted settings","Android may restrict accessibility for an APK. Only if you trust this build, open App info, tap the top-right menu and choose Allow restricted settings if offered. Return to Accessibility and choose Keyless Local.","App info"){info()}
+                dialog("Accessibility help","If the switch turns itself off, try Always ready, allow background use in App info and retry. Check the connection report for startup errors. You can also use Keyless Voice.\n\nAndroid may restrict accessibility for an APK. Only if you trust this build, open App info, tap the top-right menu and choose Allow restricted settings if offered. Return to Accessibility and choose Keyless Local.","App info"){info()}
             },wrap)
         }
         block.put(body,0,wrap,1f); setup.put(block)
     }
     override fun onRequestPermissionsResult(code:Int,perms:Array<out String>,grants:IntArray){
         super.onRequestPermissionsResult(code,perms,grants)
+        if(code==21 || code==22) {
+            if(grants.firstOrNull()==PackageManager.PERMISSION_GRANTED) requestReady()
+            else if(code==22) notificationHelp()
+            else dialog("Microphone needed","Allow microphone access in App info to use dictation.","App info"){info()}
+        }
         if(page==0) drawSetup()
     }
     private fun drawHistory() {
@@ -245,6 +355,14 @@ class MainActivity : Activity() {
         if(list.size>historyLimit) recent.put(action("Show more"){ historyLimit+=20; drawHistory() })
     }
     private fun settings() {
+        content.group("Background & access").apply {
+            readyToggle()
+            item("Battery & auto-start","Allow background use in Android settings"){batteryHelp()}
+            item("ADB setup","Grant dictation permissions or manage the battery exemption from your computer"){adbSetup()}
+            item("Connection check","Service status and optional Shizuku checks"){connection()}
+            toggle("Compatibility mode","Use the focused field instead of the Android 13 editor connection. Takes effect next time Accessibility connects.","compatibility",Settings.compatibility)
+            item("Keyless Voice","Dictate with a voice keyboard without Accessibility"){voiceHelp()}
+        }
         content.group("Speech").apply {
             val names=Packs.all.flatMap { it.languages }.associate { it.code to it.name }
             item("Languages",Packs.usable().joinToString { names[it]?:it }){show(2)}
@@ -282,8 +400,8 @@ class MainActivity : Activity() {
                 dialog("Privacy","Audio is processed in memory on this device. The service checks for a keyboard and uses the focused field for spacing and insertion. It skips fields marked as passwords. If insertion fails, you can choose Copy.\n\nHistory is optional. Saved text, time, app name and language remain in app storage until deleted or replaced. Use Clear on the home screen to delete saved entries. Custom words and preferences stay on this device.\n\nOnly optional language downloads use the internet. Hugging Face and its file hosts receive the requested pack name and connection details. No speech is uploaded.")
             }
         }
-        content.group("About").item("Keyless Local 1.0.0","Licences and TinyASR speech recognition"){
-            val files=listOf("Keyless.txt","NOTICE","TinyASR.txt","fonts/OFL.txt")
+        content.group("About").item("Keyless Local 1.0.1","Licences and TinyASR speech recognition"){
+            val files=listOf("Keyless.txt","NOTICE","TinyASR.txt","Shizuku.txt","fonts/OFL.txt")
             dialog("Open-source licences","Independent Android build based on Keyless by Adarsh Dubey. Speech model from tinyasr.blood, using the TinyASR Rust engine.\n\n"+files.joinToString("\n\n"){ assets.open(it).bufferedReader().use { f->f.readText() } })
         }
     }

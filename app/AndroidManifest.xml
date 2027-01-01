@@ -1,8 +1,12 @@
 <manifest package="app.keyless.local" xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE"/>
     <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- Only to download language packs. Speech never leaves the phone. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23"/>
     <uses-feature android:name="android.hardware.microphone" android:required="true"/>
 
     <application
@@ -12,6 +16,17 @@
         android:enableOnBackInvokedCallback="false" android:extractNativeLibs="false" android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:usesCleartextTraffic="false">
+        <meta-data android:name="moe.shizuku.client.V3_SUPPORT" android:value="true"/>
+        <provider android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="app.keyless.local.shizuku" android:multiprocess="false"
+            android:enabled="true" android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+        <service android:name=".ReadyService" android:exported="false" android:foregroundServiceType="microphone" android:stopWithTask="false"/>
+        <service android:name=".VoiceKeyboard" android:label="Keyless Voice"
+            android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">
+            <intent-filter><action android:name="android.view.InputMethod"/></intent-filter>
+            <meta-data android:name="android.view.im" android:resource="@xml/voice_keyboard"/>
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -40,6 +55,7 @@
         </service>
     </application>
     <queries>
+        <package android:name="moe.shizuku.privileged.api"/>
         <!-- To name the app a dictation went into. -->
         <intent>
             <action android:name="android.intent.action.MAIN"/>

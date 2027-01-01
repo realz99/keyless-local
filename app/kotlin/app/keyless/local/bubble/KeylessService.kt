@@ -23,6 +23,8 @@ import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import android.annotation.TargetApi
 import app.keyless.local.MainActivity
+import app.keyless.local.VoiceKeyboard
+import android.accessibilityservice.AccessibilityServiceInfo
 import app.keyless.local.data.Bus
 import app.keyless.local.data.History
 import app.keyless.local.data.Settings
@@ -40,7 +42,17 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
     private enum class State { IDLE, LISTENING, WORKING, NOTICE }
 
     private val main = Handler(Looper.getMainLooper())
-    private lateinit var bubble: Bubble
+    private var overlay: Bubble? = null
+    private val bubble get() = checkNotNull(overlay)
+    private var registered = false
+    private var previousFault = ""
+    private fun fault(step:String, e:Throwable) {
+        val fault = "$step · ${e.javaClass.simpleName}"
+        if (fault == previousFault) return
+        previousFault=fault
+        getSharedPreferences("health",MODE_PRIVATE).edit().putString("fault",fault).apply()
+        Bus.send("service")
+    }
     private lateinit var inserter: Inserter
     private var state = State.IDLE
 
@@ -64,12 +76,16 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
     private val tick = object : Runnable {
         override fun run() {
             if (state != State.LISTENING) return
+            if(getSystemService(KeyguardManager::class.java).isKeyguardLocked) { onCancel(); return }
             val s = (SystemClock.elapsedRealtime() - startedAt) / 1000
             bubble.setTime(s.toInt(), MAX_SECONDS - s <= 30)
             if (s >= MAX_SECONDS) onDone() else main.postDelayed(this, 250)
         }
     }
-    private val changed: (String, Any?) -> Unit = { what, _ -> if (what == "settings" && state == State.IDLE) lookSoon() }
+    private val changed: (String, Any?) -> Unit = { what, _ -> if (what=="keyboard" || what=="settings") {
+        if (VoiceKeyboard.visible && busy) { valid=false; onCancel() }
+        lookSoon()
+    } }
 
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
@@ -77,20 +93,35 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
             if (i.action == Intent.ACTION_SCREEN_OFF) {
                 valid = false
                 if (state == State.LISTENING) onCancel()
-                bubble.close()
+                overlay?.close()
             }
             lookSoon()
         }
     }
 
     override fun onServiceConnected() {
-        bubble = Bubble(this, this)
+        super.onServiceConnected()
+        if(running === this) { lookSoon(); return }
         inserter = Inserter(this)
         running = this
-        registerReceiver(screen, IntentFilter().apply {
+        getSharedPreferences("health",MODE_PRIVATE).edit().putLong("connected",System.currentTimeMillis()).remove("fault").apply()
+        val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(Intent.ACTION_USER_PRESENT)
-        })
+        }
+        try {
+            if(Build.VERSION.SDK_INT>=33) registerReceiver(screen,filter,Context.RECEIVER_NOT_EXPORTED)
+            else registerReceiver(screen,filter)
+            registered=true
+        } catch(e:RuntimeException) { fault("Screen listener",e) }
+        // Ask for editor integration after the initial connection. Vivo compatibility mode uses focused editable nodes.
+        if(Build.VERSION.SDK_INT>=33 && !Settings.compatibility) main.post {
+            if(running===this) try {
+                val info=serviceInfo ?: return@post
+                info.flags=info.flags or AccessibilityServiceInfo.FLAG_INPUT_METHOD_EDITOR
+                serviceInfo=info
+            } catch(e:RuntimeException) { fault("Editor connection",e) }
+        }
         Bus.add(changed)
         Bus.send("service")
         lookSoon()
@@ -111,10 +142,12 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
         running = null
         abandon()
         main.removeCallbacksAndMessages(null)
-        bubble.close()
+        overlay?.close()
+        overlay=null
         inserter.close()
         Bus.remove(changed)
-        unregisterReceiver(screen)
+        if (registered) runCatching { unregisterReceiver(screen) }
+        registered=false
         Bus.send("service")
     }
 
@@ -125,7 +158,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (running === this) {
-            bubble.reposition()
+            runCatching { overlay?.reposition() }.onFailure { fault("Display change",it) }
             lookSoon()
         }
     }
@@ -141,20 +174,38 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
 
     private fun look() {
         if (running !== this) return
-        val top = keyboardTop()
-        bubble.keyboardTop = top
+        try { updateBubble() }
+        catch (e:RuntimeException) {
+            fault("Floating mic",e)
+            abandon()
+            state=State.IDLE
+            runCatching { overlay?.close() }
+            overlay=null
+        }
+    }
+
+    private fun updateBubble() {
+        val top = if(VoiceKeyboard.visible) null else keyboardTop()
+        overlay?.keyboardTop = top
         if (busy && (top == null || !sameField())) {
             valid = false
             if (state == State.LISTENING) onCancel()
         }
         if (state != State.IDLE) return
         val show = top != null && Settings.enabled && !getSystemService(KeyguardManager::class.java).isKeyguardLocked && mayType()
-        if (show && !bubble.showing) Speech.warm()
-        if (show) bubble.idle() else bubble.hide()
+        if (!show) { overlay?.hide(); return }
+        if (overlay==null) overlay=Bubble(this,this)
+        bubble.keyboardTop=top
+        if(!bubble.showing) Speech.warm()
+        bubble.idle()
+        if(!bubble.showing) fault("Overlay unavailable",IllegalStateException())
     }
 
     /** The top edge of an open on-screen keyboard. */
-    private fun keyboardTop(): Int? {
+    private fun keyboardTop(): Int? = try { findKeyboardTop() }
+        catch(e:RuntimeException){ fault("Keyboard detection",e); null }
+
+    private fun findKeyboardTop(): Int? {
         val region = Region()
         val r = Rect()
         for (w in windows) {
@@ -176,7 +227,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
 
     /** Never route a take into a new editor, even in the same app. */
     internal fun sameField(): Boolean {
-        if (!valid || !Settings.enabled || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
+        if (!valid || VoiceKeyboard.visible || !Settings.enabled || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
         if (startedEditor != null) return startedEditor === editor && mayType()
         val n = findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return false
         return n == startedNode && n.isEditable && !n.isPassword && Fields.takesProse(n.inputType)
@@ -213,7 +264,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
 
     override fun onStart(): Boolean {
         if (state == State.NOTICE) settle()
-        if (state != State.IDLE || !Settings.enabled || keyboardTop() == null || !mayType() ||
+        if (state != State.IDLE || VoiceKeyboard.visible || !Settings.enabled || keyboardTop() == null || !mayType() ||
             getSystemService(KeyguardManager::class.java).isKeyguardLocked) return false
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             notice("Keyless needs the microphone", "Allow") { openApp() }

@@ -44,7 +44,7 @@ object Speech {
     fun init(c: Context) {
         val t = HandlerThread("keyless-speech", Process.THREAD_PRIORITY_DISPLAY).apply { start() }
         work = Handler(t.looper)
-        work.post { threads = Native.pinThread().coerceIn(1, 4) }
+        work.post { threads = runCatching { Native.pinThread().coerceIn(1, 4) }.getOrDefault(1) }
     }
 
     /** One recording, from the first tap to its text. Call from the main thread. */
